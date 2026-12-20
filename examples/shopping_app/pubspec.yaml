@@ -37,6 +37,7 @@ dev_dependencies:
   path_provider: ^2.1.6
   sqlite3: ^3.7.1
   very_good_analysis: ^10.3.0
+  web_socket_channel: ^3.0.3
 
 dependency_overrides:
   dust_dart:

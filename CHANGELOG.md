@@ -47,6 +47,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Rust dependencies**: pin patched `serde_json` and `url` releases to
+  address RUSTSEC-2026-0649, RUSTSEC-2026-0650, RUSTSEC-2026-0659, and
+  RUSTSEC-2026-0592. Replace the yanked `pin-project-lite` version.
 - **Nullable skipped fields**: allow `skip` and `skipDeserializing` without
   `defaultValue: null`, preserving Dart defaults and non-nullable validation.
 - **Dependency cache invalidation**: include the Rust dependency lockfile in
