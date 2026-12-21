@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check that files named in CI workflows still exist.
+"""Check that only release workflows exist and their referenced files resolve.
 
 A workflow that runs `dart test test/example/examples_test.dart` keeps working
 until someone splits that file, and then fails on CI rather than locally. That
@@ -27,17 +27,28 @@ PATH_PATTERN = re.compile(
     r"/[\w./-]+\.(?:dart|rs|py|sh|toml|yaml|yml|json|jinja))"
 )
 WORKING_DIRECTORY = re.compile(r"working-directory:\s*(\S+)")
+ALLOWED_WORKFLOWS = {"release.yml", "rust-release.yml"}
 
 
 def workflow_files(root: Path) -> list[Path]:
     """Returns the workflow files to scan."""
-    return sorted((root / ".github/workflows").glob("*.yml"))
+    directory = root / ".github/workflows"
+    return sorted(
+        path
+        for pattern in ("*.yml", "*.yaml")
+        for path in directory.glob(pattern)
+        if path.is_file()
+    )
 
 
 def check(root: Path) -> list[str]:
-    """Returns one message per workflow path that does not resolve."""
+    """Returns one message per unexpected workflow or unresolved path."""
     problems = []
     for workflow in workflow_files(root):
+        relative_path = workflow.relative_to(root).as_posix()
+        if workflow.name not in ALLOWED_WORKFLOWS:
+            problems.append(f"{relative_path} is not an allowed release workflow")
+            continue
         working_directory = ""
         for number, line in enumerate(workflow.read_text(encoding="utf-8").splitlines(), 1):
             found = WORKING_DIRECTORY.search(line)
@@ -49,7 +60,7 @@ def check(root: Path) -> list[str]:
                 if working_directory and (root / working_directory / candidate).exists():
                     continue
                 problems.append(
-                    f"{workflow.relative_to(root)}:{number} names `{candidate}`, "
+                    f"{relative_path}:{number} names `{candidate}`, "
                     "which does not exist"
                 )
     return problems
@@ -59,10 +70,22 @@ class CheckWorkflowPathsTests(unittest.TestCase):
     """Self-tests, so the check is exercised without the real workflows."""
 
     @staticmethod
-    def _workflow(root: Path, body: str) -> None:
+    def _workflow(root: Path, body: str, name: str = "release.yml") -> None:
         directory = root / ".github/workflows"
         directory.mkdir(parents=True, exist_ok=True)
-        (directory / "ci.yml").write_text(body, encoding="utf-8")
+        (directory / name).write_text(body, encoding="utf-8")
+
+    def test_only_release_workflows_are_allowed(self) -> None:
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            self._workflow(root, "name: Release\n", "release.yml")
+            self._workflow(root, "name: Rust release\n", "rust-release.yml")
+            self._workflow(root, "name: Lint\n", "lint.yml")
+            self._workflow(root, "name: Test\n", "test.yaml")
+            self.assertEqual(check(root), [
+                ".github/workflows/lint.yml is not an allowed release workflow",
+                ".github/workflows/test.yaml is not an allowed release workflow",
+            ])
 
     def test_a_missing_path_is_reported(self) -> None:
         with tempfile.TemporaryDirectory() as name:
@@ -112,7 +135,7 @@ def main() -> int:
 
     problems = check(args.root)
     if problems:
-        print("error: a workflow names a file that does not exist", file=sys.stderr)
+        print("error: workflow validation failed", file=sys.stderr)
         for problem in problems:
             print(f"  {problem}", file=sys.stderr)
         return 1

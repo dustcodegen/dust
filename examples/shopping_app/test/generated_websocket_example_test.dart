@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_client_app/websocket_client.dart';
 import 'package:server_client_app/websocket_contracts.dart';
 import 'package:shopping_app/generated_websocket_example.dart';
+import 'package:web_socket_channel/io.dart';
 
 void main() {
   testWidgets(
@@ -22,7 +23,7 @@ void main() {
         await server.close();
       });
       await tester.pumpWidget(
-        MaterialApp(home: GeneratedChatExample(client: ChatClient(dio))),
+        MaterialApp(home: GeneratedChatExample(client: server.client(dio))),
       );
       await _waitForText(tester, 'Connected');
       await tester.tap(find.text('Send hello'));
@@ -37,7 +38,11 @@ void main() {
       expect(server.protocol, 'dust.chat.v1');
 
       await tester.pumpWidget(const SizedBox.shrink());
-      await _waitFor(tester, () => server.closed.isCompleted, 'peer close');
+      await _waitFor(
+        tester,
+        () => server.closeExchanged,
+        'WebSocket close handshake',
+      );
     },
   );
 
@@ -53,7 +58,7 @@ void main() {
       await server.close();
     });
     await tester.pumpWidget(
-      MaterialApp(home: GeneratedChatExample(client: ChatClient(dio))),
+      MaterialApp(home: GeneratedChatExample(client: server.client(dio))),
     );
     await _waitFor(
       tester,
@@ -62,7 +67,11 @@ void main() {
     );
     await tester.pumpWidget(const SizedBox.shrink());
     server.release.complete();
-    await _waitFor(tester, () => server.closed.isCompleted, 'peer close');
+    await _waitFor(
+      tester,
+      () => server.closeExchanged,
+      'WebSocket close handshake',
+    );
     expect(tester.takeException(), isNull);
   });
 }
@@ -101,10 +110,28 @@ final class _ChatServer {
   final closed = Completer<void>();
   HttpRequest? request;
   WebSocket? _socket;
+  WebSocket? _clientSocket;
   Future<void>? _handler;
 
   String get baseUrl => 'http://${_server.address.address}:${_server.port}';
   String? get protocol => _socket?.protocol;
+
+  // The server can observe the close before the Dart client processes the
+  // acknowledgement and cancels its close timer in the widget test's clock.
+  bool get closeExchanged =>
+      closed.isCompleted &&
+      _clientSocket?.closeCode == WebSocketStatus.normalClosure;
+
+  ChatClient client(Dio dio) => ChatClient(
+    dio,
+    webSocketConnector: (uri, {protocols, headers}) => IOWebSocketChannel(
+      WebSocket.connect(
+        uri.toString(),
+        protocols: protocols,
+        headers: headers,
+      ).then((socket) => _clientSocket = socket),
+    ),
+  );
 
   static Future<_ChatServer> open({bool defer = false}) async {
     final server = _ChatServer(
