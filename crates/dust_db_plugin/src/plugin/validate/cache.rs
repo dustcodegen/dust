@@ -6,7 +6,10 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::plugin::{dialect::Dialect, model::QuerySpec};
+use crate::plugin::{
+    dialect::Dialect,
+    model::{QueryFunction, QuerySpec},
+};
 
 use super::{
     hash::stable_hash_hex,
@@ -72,6 +75,14 @@ pub(super) fn validate_from_query_cache(
     queries: &[QuerySpec],
     row_columns: &HashMap<String, HashSet<String>>,
 ) -> Result<(), String> {
+    // Explicitly unchecked SQL never produces a query metadata entry online.
+    let mut queries = queries
+        .iter()
+        .filter(|query| !matches!(query.function, QueryFunction::Unsafe))
+        .peekable();
+    if queries.peek().is_none() {
+        return Ok(());
+    }
     let cache_path = query_cache_path(library);
     let cache_source = fs::read_to_string(&cache_path).map_err(|error| {
         format!(

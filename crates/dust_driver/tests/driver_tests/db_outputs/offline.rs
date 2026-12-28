@@ -66,6 +66,64 @@ fn online_db_build_writes_query_metadata_for_offline_check() {
 }
 
 #[test]
+fn offline_db_check_ignores_unchecked_sql_but_preserves_its_warning() {
+    for file in ["app_database.dart", "maintenance.dart"] {
+        let workspace = make_workspace();
+        write_db_workspace(workspace.path(), false);
+        let path = workspace.path().join("lib").join(file);
+        let source = if path.exists() {
+            fs::read_to_string(&path).unwrap()
+        } else {
+            "import 'package:dust_dart/db.dart';\n".to_owned()
+        };
+        fs::write(
+            &path,
+            format!(
+                "{source}\nFuture<Object?> inspect(DatabaseClient db) async {{\n  \
+                 return db.unsafe.fetch('PRAGMA integrity_check', const []);\n}}\n"
+            ),
+        )
+        .unwrap();
+
+        let build = run_build(BuildRequest {
+            sdk_source_root: Some(crate::support::sdk_source_root(workspace.path())),
+            cwd: workspace.path().to_path_buf(),
+            fail_fast: true,
+            jobs: None,
+            db: DbRequestOptions {
+                only_db: true,
+                offline: false,
+            },
+        });
+        assert!(!build.has_errors(), "{:?}", build.diagnostics);
+        assert!(build.diagnostics.iter().any(|diagnostic| {
+            diagnostic
+                .message
+                .contains("unchecked SQL bypasses build-time validation")
+        }));
+        assert_eq!(query_cache_files(workspace.path()).len(), 1);
+        assert!(!read_query_cache(workspace.path()).contains("PRAGMA integrity_check"));
+
+        let check = run_check(CheckRequest {
+            sdk_source_root: Some(crate::support::sdk_source_root(workspace.path())),
+            cwd: workspace.path().to_path_buf(),
+            fail_fast: true,
+            jobs: None,
+            db: DbRequestOptions {
+                only_db: true,
+                offline: true,
+            },
+        });
+        assert!(!check.has_errors(), "{file}: {:?}", check.diagnostics);
+        assert!(check.diagnostics.iter().any(|diagnostic| {
+            diagnostic
+                .message
+                .contains("unchecked SQL bypasses build-time validation")
+        }));
+    }
+}
+
+#[test]
 fn online_db_check_does_not_write_query_metadata() {
     let workspace = make_workspace();
     write_db_workspace(workspace.path(), false);

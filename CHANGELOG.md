@@ -47,6 +47,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Database offline validation**: skip metadata lookup for unchecked SQL,
+  matching online validation while preserving its diagnostic warning.
 - **Rust dependencies**: pin patched `serde_json` and `url` releases to
   address RUSTSEC-2026-0649, RUSTSEC-2026-0650, RUSTSEC-2026-0659, and
   RUSTSEC-2026-0592. Replace the yanked `pin-project-lite` version.
